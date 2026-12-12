@@ -27,10 +27,10 @@ afterEach(() => {
 describe('withMacMinimumSystemVersion', () => {
   test('requires Darwin 22, the macOS 13 kernel, as a string electron-updater can compare', () => {
     const stamped = withMacMinimumSystemVersion(MANIFEST);
-    expect(MAC_UPDATE_MINIMUM_DARWIN_VERSION).toBe('22.0.0');
+    expect(MAC_UPDATE_MINIMUM_DARWIN_VERSION).toBe('21.0.0');
     expect(parseYaml(stamped)).toEqual({
       ...parseYaml(MANIFEST),
-      minimumSystemVersion: '22.0.0',
+      minimumSystemVersion: '21.0.0',
     });
     expect(stamped.startsWith(MANIFEST)).toBe(true);
   });
@@ -38,7 +38,7 @@ describe('withMacMinimumSystemVersion', () => {
   test('leaves an already stamped manifest unchanged and refuses a different floor', () => {
     const stamped = withMacMinimumSystemVersion(MANIFEST);
     expect(withMacMinimumSystemVersion(stamped)).toBe(stamped);
-    expect(() => withMacMinimumSystemVersion(stamped, '23.0.0')).toThrow(/already requires 22.0.0/);
+    expect(() => withMacMinimumSystemVersion(stamped, '23.0.0')).toThrow(/already requires 21.0.0/);
   });
 
   test('refuses a manifest that is not a mapping', () => {
@@ -55,7 +55,7 @@ describe('stampMacUpdateManifests', () => {
     writeFileSync(join(dir, 'beta.yml'), MANIFEST);
     expect(stampMacUpdateManifests(dir).sort()).toEqual(['beta-mac.yml', 'beta-product-mac.yml']);
     for (const name of ['beta-mac.yml', 'beta-product-mac.yml']) {
-      expect(parseYaml(readFileSync(join(dir, name), 'utf8')).minimumSystemVersion).toBe('22.0.0');
+      expect(parseYaml(readFileSync(join(dir, name), 'utf8')).minimumSystemVersion).toBe('21.0.0');
     }
     expect(readFileSync(join(dir, 'beta.yml'), 'utf8')).toBe(MANIFEST);
   });

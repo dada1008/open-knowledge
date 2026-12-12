@@ -1,0 +1,372 @@
+diff --git a/.github/workflows/monterey-build.yml b/.github/workflows/monterey-build.yml
+new file mode 100644
+index 0000000..1d7cc0b
+--- /dev/null
++++ b/.github/workflows/monterey-build.yml
+@@ -0,0 +1,27 @@
++name: Monterey build (unsigned, Intel)
++on: workflow_dispatch
++jobs:
++  build:
++    runs-on: macos-15-intel
++    timeout-minutes: 60
++    env:
++      MACOSX_DEPLOYMENT_TARGET: "12.0"
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version-file: .node-version
++          package-manager-cache: false
++      - run: npm install -g pnpm@12.8.1
++      - run: pnpm install --no-frozen-lockfile
++        env:
++          ELECTRON_SKIP_REBUILD: "0"
++      - run: rustup toolchain install --no-self-update
++      - run: pnpm exec turbo run build --filter=@inkeep/open-knowledge
++      - run: pnpm run build:mac:unsigned
++        working-directory: packages/desktop
++      - uses: actions/upload-artifact@v4
++        with:
++          name: openknowledge-monterey-x64
++          path: packages/desktop/dist-desktop/*.dmg
++          if-no-files-found: error
+diff --git a/packages/desktop/electron-builder.yml b/packages/desktop/electron-builder.yml
+index 04a2111..f9bc67b 100644
+--- a/packages/desktop/electron-builder.yml
++++ b/packages/desktop/electron-builder.yml
+@@ -9,7 +9,7 @@ copyright: Copyright © 2026 Inkeep
+ # "electron" devDep in packages/desktop/package.json — that devDep is
+ # pinned exact (no caret) so the packaged runtime and the version used by
+ # electron-rebuild / native-module ABI compilation cannot drift.
+-electronVersion: "45.4.1"
++electronVersion: "43.9.2"
+ 
+ # @electron/rebuild stays enabled for mac and Windows from this config because
+ # other native modules still use that pass. node-pty's N-API prebuilds do not
+@@ -228,8 +228,8 @@ mac:
+   extraResources:
+     - from: "resources/cli/bin/ok.sh"
+       to: "cli/bin/ok.sh"
+-    - from: "../../node_modules/@napi-rs/keyring-darwin-arm64"
+-      to: "cli/node_modules/@napi-rs/keyring-darwin-arm64"
++    - from: "../../node_modules/@napi-rs/keyring-darwin-x64"
++      to: "cli/node_modules/@napi-rs/keyring-darwin-x64"
+       filter: ["**/*"]
+   # Icon Composer bundle — packages the appearance variants (Default, Dark,
+   # Clear/Tinted light+dark) into a single source. electron-builder compiles
+@@ -243,7 +243,7 @@ mac:
+   # Dev-mode `app.dock.setIcon()` still needs a flat PNG fallback
+   # (`build/icon.png`) because Electron's runtime nativeImage API can't
+   # consume `.icon` bundles yet — tracked in electron/electron#48476.
+-  icon: build/okglass.icon
++  icon: build/icon.png
+   # Apple-Silicon-only target (TEMPORARY). The previous Universal config
+   # (`arch: [universal]`) tripped @electron/universal's lipo merger on
+   # @napi-rs/keyring's per-arch native binary — the arm64 prebuild
+@@ -251,7 +251,7 @@ mac:
+   # which the merger treats as "duplicate but not covered by x64ArchFiles"
+   # and rejects:
+   #
+-  #   ⨯ Detected file "...@napi-rs/keyring-darwin-arm64/keyring.darwin-arm64.node"
++  #   ⨯ Detected file "...@napi-rs/keyring-darwin-x64/keyring.darwin-arm64.node"
+   #     that's the same in both x64 and arm64 builds and not covered by the
+   #     x64ArchFiles rule: "undefined"
+   #
+@@ -270,14 +270,14 @@ mac:
+   # the beta channel can flow.
+   target:
+     - target: dmg
+-      arch: [arm64]
++      arch: [x64]
+     # `.zip` is required by the electron-updater / Squirrel.Mac swap path.
+     # MacUpdater.ts:~89 calls `findFile(files, "zip", ["pkg", "dmg"])` — it
+     # downloads the ZIP variant (not the DMG) and pipes it to Squirrel.Mac
+     # for the in-place swap. Without this target, auto-update would surface
+     # ERR_UPDATER_ZIP_FILE_NOT_FOUND at every check.
+     - target: zip
+-      arch: [arm64]
++      arch: [x64]
+   hardenedRuntime: true
+   gatekeeperAssess: false
+   entitlements: build/entitlements.mac.plist
+diff --git a/packages/desktop/package.json b/packages/desktop/package.json
+index 1051349..3e5d006 100644
+--- a/packages/desktop/package.json
++++ b/packages/desktop/package.json
+@@ -62,7 +62,7 @@
+     "@vitejs/plugin-react": "^6.0.1",
+     "babel-plugin-react-compiler": "0.0.0-experimental-a8e64ef-20260402",
+     "culori": "^4.0.2",
+-    "electron": "45.4.1",
++    "electron": "43.9.2",
+     "electron-builder": "^26.16.1",
+     "electron-vite": "^6.0.0",
+     "ts-morph": "^28.0.0",
+diff --git a/packages/desktop/scripts/mac-update-manifest.ts b/packages/desktop/scripts/mac-update-manifest.ts
+index e01ee68..5729b0f 100644
+--- a/packages/desktop/scripts/mac-update-manifest.ts
++++ b/packages/desktop/scripts/mac-update-manifest.ts
+@@ -3,7 +3,7 @@ import { join } from 'node:path';
+ import { parse as parseYaml } from 'yaml';
+ 
+ // UPSTREAM(electron@45.4.1, electron-updater@6.8.4): Electron 45 requires macOS 13, which `os.release()` reports as Darwin 22; electron-updater skips a manifest whose `minimumSystemVersion` is above that value.
+-export const MAC_UPDATE_MINIMUM_DARWIN_VERSION = '22.0.0';
++export const MAC_UPDATE_MINIMUM_DARWIN_VERSION = '21.0.0';
+ 
+ export function withMacMinimumSystemVersion(
+   manifest: string,
+diff --git a/packages/desktop/src/main/copy-image-clipboard.test.ts b/packages/desktop/src/main/copy-image-clipboard.test.ts
+index efef853..6062d0e 100644
+--- a/packages/desktop/src/main/copy-image-clipboard.test.ts
++++ b/packages/desktop/src/main/copy-image-clipboard.test.ts
+@@ -3,20 +3,12 @@ import { type CopyImageToClipboardDeps, copyImageToClipboard } from './copy-imag
+ 
+ const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+ 
+-class FakeClipboardItem {
+-  readonly types: string[];
+-  constructor(readonly items: Record<string, Blob>) {
+-    this.types = Object.keys(items);
+-  }
+-}
+-
+ function baseDeps(overrides: Partial<CopyImageToClipboardDeps> = {}): CopyImageToClipboardDeps {
+   return {
+     projectPath: '/proj',
+     platform: 'darwin',
+     assetOrigin: 'http://localhost:5173',
+-    clipboard: { write: vi.fn(async () => {}) },
+-    ClipboardItem: FakeClipboardItem as unknown as CopyImageToClipboardDeps['ClipboardItem'],
++    clipboard: { write: vi.fn(() => {}) },
+     nativeImage: {
+       createFromBuffer: () => ({ isEmpty: () => false, toPNG: () => PNG_BYTES }),
+     },
+@@ -28,7 +20,7 @@ function baseDeps(overrides: Partial<CopyImageToClipboardDeps> = {}): CopyImageT
+ 
+ describe('copyImageToClipboard — same-origin path handling', () => {
+   test('refuses %-encoded ../ traversal with path-escape', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -45,7 +37,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
+   });
+ 
+   test('windows drive-letter after decode triggers the isAbsolute guard', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const resolveCanonical = vi.fn((p: string) => p);
+     const result = await copyImageToClipboard(
+       baseDeps({
+@@ -65,7 +57,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
+   });
+ 
+   test('realpath ENOENT surfaces as read-error (missing file along the chain)', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -84,7 +76,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
+   });
+ 
+   test('readFile EACCES surfaces as read-error (permission denied)', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -103,7 +95,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
+   });
+ 
+   test('non-image extension is refused at the disk-read gate (extension whitelist)', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const readFile = vi.fn();
+     const result = await copyImageToClipboard(
+       baseDeps({
+@@ -122,7 +114,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
+   });
+ 
+   test('realpath refuses a symlink escape (containment on canonical path, not lexical)', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -141,7 +133,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
+ 
+ describe('copyImageToClipboard — cross-origin fetch', () => {
+   test('4xx / 5xx response resolves fetch-failed with HTTP status', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -158,7 +150,7 @@ describe('copyImageToClipboard — cross-origin fetch', () => {
+   });
+ 
+   test('fetch throw (network error, timeout) surfaces as fetch-failed', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -179,7 +171,7 @@ describe('copyImageToClipboard — cross-origin fetch', () => {
+ 
+ describe('copyImageToClipboard — decode + write', () => {
+   test('empty-image branch when nativeImage.createFromBuffer decodes empty (SVG / AVIF / WebP)', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(
+       baseDeps({
+         clipboard: { write },
+@@ -197,22 +189,17 @@ describe('copyImageToClipboard — decode + write', () => {
+   });
+ 
+   test('happy path: writes the image to the clipboard as PNG', async () => {
+-    const write = vi.fn(async () => {});
++    const write = vi.fn(() => {});
+     const result = await copyImageToClipboard(baseDeps({ clipboard: { write } }), {
+       src: 'https://cdn.example.com/pic.jpg',
+     });
+     expect(result).toEqual({ ok: true });
+     expect(write).toHaveBeenCalledTimes(1);
+-    const [items] = write.mock.calls[0] as unknown as [FakeClipboardItem[]];
+-    expect(items).toHaveLength(1);
+-    expect(items[0].types).toEqual(['image/png']);
+-    const blob = items[0].items['image/png'];
+-    expect(blob.type).toBe('image/png');
+-    expect(Buffer.from(await blob.arrayBuffer())).toEqual(PNG_BYTES);
++    expect(write).toHaveBeenCalledWith({ image: expect.anything() });
+   });
+ 
+-  test('clipboard write rejection surfaces as write-error (defends against NSPasteboard flakes)', async () => {
+-    const write = vi.fn(async () => {
++  test('clipboard write failure surfaces as write-error (defends against NSPasteboard flakes)', async () => {
++    const write = vi.fn(() => {
+       throw new Error('NSPasteboard write failed');
+     });
+     const result = await copyImageToClipboard(baseDeps({ clipboard: { write } }), {
+diff --git a/packages/desktop/src/main/copy-image-clipboard.ts b/packages/desktop/src/main/copy-image-clipboard.ts
+index 9eaf825..f7e8afe 100644
+--- a/packages/desktop/src/main/copy-image-clipboard.ts
++++ b/packages/desktop/src/main/copy-image-clipboard.ts
+@@ -8,7 +8,7 @@ import type {
+   CopyImageRequest,
+   CopyImageResult,
+ } from '@inkeep/open-knowledge-core/desktop-bridge';
+-import type { Clipboard, ClipboardItem, NativeImage } from 'electron';
++import type { Clipboard, NativeImage } from 'electron';
+ import { isPathWithinProject } from './ipc-handlers.ts';
+ 
+ const CLIPBOARD_IMAGE_EXTS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg']);
+@@ -18,9 +18,8 @@ export interface CopyImageToClipboardDeps {
+   readonly platform: NodeJS.Platform;
+   readonly assetOrigin: string;
+   readonly clipboard: Pick<Clipboard, 'write'>;
+-  readonly ClipboardItem: new (items: Record<string, Blob>) => ClipboardItem;
+   readonly nativeImage: {
+-    createFromBuffer(buffer: Buffer): Pick<NativeImage, 'isEmpty' | 'toPNG'>;
++    createFromBuffer(buffer: Buffer): NativeImage;
+   };
+   readonly fetch?: typeof fetch;
+   readonly resolveCanonical?: (path: string) => string;
+@@ -42,8 +41,7 @@ export async function copyImageToClipboard(
+   }
+ 
+   try {
+-    const png = new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' });
+-    await deps.clipboard.write([new deps.ClipboardItem({ 'image/png': png })]);
++    deps.clipboard.write({ image: img });
+   } catch (err) {
+     return {
+       ok: false,
+diff --git a/packages/desktop/src/main/index.ts b/packages/desktop/src/main/index.ts
+index 2681469..0ebdb28 100644
+--- a/packages/desktop/src/main/index.ts
++++ b/packages/desktop/src/main/index.ts
+@@ -122,7 +122,6 @@ import type {
+ import {
+   app,
+   BrowserWindow,
+-  ClipboardItem,
+   clipboard,
+   crashReporter,
+   dialog,
+@@ -4620,7 +4619,6 @@ function registerIpcHandlers() {
+         platform: process.platform,
+         assetOrigin: apiOrigin,
+         clipboard,
+-        ClipboardItem,
+         nativeImage,
+       },
+       { src },
+@@ -6946,7 +6944,7 @@ function bootPrimaryInstance(): void {
+                           ? dialog.showMessageBox(target, options)
+                           : dialog.showMessageBox(options);
+                       },
+-                      copyCommandToClipboard: (command) => clipboard.writeText(command),
++                      copyCommandToClipboard: async (command) => clipboard.writeText(command),
+                       relaunchApp: () => {
+                         noteRestartPending();
+                         app.relaunch();
+diff --git a/packages/desktop/tests/unit/desktop-variant-config.test.ts b/packages/desktop/tests/unit/desktop-variant-config.test.ts
+index bda1231..a54bc91 100644
+--- a/packages/desktop/tests/unit/desktop-variant-config.test.ts
++++ b/packages/desktop/tests/unit/desktop-variant-config.test.ts
+@@ -179,7 +179,7 @@ publish:
+     repo: open-knowledge
+     channel: latest
+ mac:
+-  icon: build/okglass.icon
++  icon: build/icon.png
+   entitlements: build/entitlements.mac.plist
+   provisioningProfile: build/embedded.provisionprofile
+   extraResources: []
+@@ -265,7 +265,7 @@ describe('desktop variant builder config', () => {
+       protocols: [{ schemes: ['openknowledge'] }],
+       publish: [{ channel: 'latest' }],
+       mac: {
+-        icon: 'build/okglass.icon',
++        icon: 'build/icon.png',
+         artifactName: macArtifact('OpenKnowledge'),
+         provisioningProfile: 'build/embedded.provisionprofile',
+       },
+diff --git a/packages/desktop/tests/unit/mac-update-manifest.test.ts b/packages/desktop/tests/unit/mac-update-manifest.test.ts
+index 884a373..c9896ff 100644
+--- a/packages/desktop/tests/unit/mac-update-manifest.test.ts
++++ b/packages/desktop/tests/unit/mac-update-manifest.test.ts
+@@ -27,10 +27,10 @@ afterEach(() => {
+ describe('withMacMinimumSystemVersion', () => {
+   test('requires Darwin 22, the macOS 13 kernel, as a string electron-updater can compare', () => {
+     const stamped = withMacMinimumSystemVersion(MANIFEST);
+-    expect(MAC_UPDATE_MINIMUM_DARWIN_VERSION).toBe('22.0.0');
++    expect(MAC_UPDATE_MINIMUM_DARWIN_VERSION).toBe('21.0.0');
+     expect(parseYaml(stamped)).toEqual({
+       ...parseYaml(MANIFEST),
+-      minimumSystemVersion: '22.0.0',
++      minimumSystemVersion: '21.0.0',
+     });
+     expect(stamped.startsWith(MANIFEST)).toBe(true);
+   });
+@@ -38,7 +38,7 @@ describe('withMacMinimumSystemVersion', () => {
+   test('leaves an already stamped manifest unchanged and refuses a different floor', () => {
+     const stamped = withMacMinimumSystemVersion(MANIFEST);
+     expect(withMacMinimumSystemVersion(stamped)).toBe(stamped);
+-    expect(() => withMacMinimumSystemVersion(stamped, '23.0.0')).toThrow(/already requires 22.0.0/);
++    expect(() => withMacMinimumSystemVersion(stamped, '23.0.0')).toThrow(/already requires 21.0.0/);
+   });
+ 
+   test('refuses a manifest that is not a mapping', () => {
+@@ -55,7 +55,7 @@ describe('stampMacUpdateManifests', () => {
+     writeFileSync(join(dir, 'beta.yml'), MANIFEST);
+     expect(stampMacUpdateManifests(dir).sort()).toEqual(['beta-mac.yml', 'beta-product-mac.yml']);
+     for (const name of ['beta-mac.yml', 'beta-product-mac.yml']) {
+-      expect(parseYaml(readFileSync(join(dir, name), 'utf8')).minimumSystemVersion).toBe('22.0.0');
++      expect(parseYaml(readFileSync(join(dir, name), 'utf8')).minimumSystemVersion).toBe('21.0.0');
+     }
+     expect(readFileSync(join(dir, 'beta.yml'), 'utf8')).toBe(MANIFEST);
+   });

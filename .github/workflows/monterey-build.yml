@@ -1,0 +1,27 @@
+name: Monterey build (unsigned, Intel)
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm install -g pnpm@12.8.1
+      - run: pnpm install --no-frozen-lockfile
+        env:
+          ELECTRON_SKIP_REBUILD: "0"
+      - run: rustup toolchain install --no-self-update
+      - run: pnpm exec turbo run build --filter=@inkeep/open-knowledge
+      - run: pnpm run build:mac:unsigned
+        working-directory: packages/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openknowledge-monterey-x64
+          path: packages/desktop/dist-desktop/*.dmg
+          if-no-files-found: error

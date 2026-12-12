@@ -8,7 +8,7 @@ import type {
   CopyImageRequest,
   CopyImageResult,
 } from '@inkeep/open-knowledge-core/desktop-bridge';
-import type { Clipboard, ClipboardItem, NativeImage } from 'electron';
+import type { Clipboard, NativeImage } from 'electron';
 import { isPathWithinProject } from './ipc-handlers.ts';
 
 const CLIPBOARD_IMAGE_EXTS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg']);
@@ -18,9 +18,8 @@ export interface CopyImageToClipboardDeps {
   readonly platform: NodeJS.Platform;
   readonly assetOrigin: string;
   readonly clipboard: Pick<Clipboard, 'write'>;
-  readonly ClipboardItem: new (items: Record<string, Blob>) => ClipboardItem;
   readonly nativeImage: {
-    createFromBuffer(buffer: Buffer): Pick<NativeImage, 'isEmpty' | 'toPNG'>;
+    createFromBuffer(buffer: Buffer): NativeImage;
   };
   readonly fetch?: typeof fetch;
   readonly resolveCanonical?: (path: string) => string;
@@ -42,8 +41,7 @@ export async function copyImageToClipboard(
   }
 
   try {
-    const png = new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' });
-    await deps.clipboard.write([new deps.ClipboardItem({ 'image/png': png })]);
+    deps.clipboard.write({ image: img });
   } catch (err) {
     return {
       ok: false,

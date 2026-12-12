@@ -9,7 +9,7 @@ copyright: Copyright © 2026 Inkeep
 # "electron" devDep in packages/desktop/package.json — that devDep is
 # pinned exact (no caret) so the packaged runtime and the version used by
 # electron-rebuild / native-module ABI compilation cannot drift.
-electronVersion: "45.4.1"
+electronVersion: "43.9.2"
 
 # @electron/rebuild stays enabled for mac and Windows from this config because
 # other native modules still use that pass. node-pty's N-API prebuilds do not
@@ -228,8 +228,8 @@ mac:
   extraResources:
     - from: "resources/cli/bin/ok.sh"
       to: "cli/bin/ok.sh"
-    - from: "../../node_modules/@napi-rs/keyring-darwin-arm64"
-      to: "cli/node_modules/@napi-rs/keyring-darwin-arm64"
+    - from: "../../node_modules/@napi-rs/keyring-darwin-x64"
+      to: "cli/node_modules/@napi-rs/keyring-darwin-x64"
       filter: ["**/*"]
   # Icon Composer bundle — packages the appearance variants (Default, Dark,
   # Clear/Tinted light+dark) into a single source. electron-builder compiles
@@ -243,7 +243,7 @@ mac:
   # Dev-mode `app.dock.setIcon()` still needs a flat PNG fallback
   # (`build/icon.png`) because Electron's runtime nativeImage API can't
   # consume `.icon` bundles yet — tracked in electron/electron#48476.
-  icon: build/okglass.icon
+  icon: build/icon.png
   # Apple-Silicon-only target (TEMPORARY). The previous Universal config
   # (`arch: [universal]`) tripped @electron/universal's lipo merger on
   # @napi-rs/keyring's per-arch native binary — the arm64 prebuild
@@ -251,7 +251,7 @@ mac:
   # which the merger treats as "duplicate but not covered by x64ArchFiles"
   # and rejects:
   #
-  #   ⨯ Detected file "...@napi-rs/keyring-darwin-arm64/keyring.darwin-arm64.node"
+  #   ⨯ Detected file "...@napi-rs/keyring-darwin-x64/keyring.darwin-arm64.node"
   #     that's the same in both x64 and arm64 builds and not covered by the
   #     x64ArchFiles rule: "undefined"
   #
@@ -270,14 +270,14 @@ mac:
   # the beta channel can flow.
   target:
     - target: dmg
-      arch: [arm64]
+      arch: [x64]
     # `.zip` is required by the electron-updater / Squirrel.Mac swap path.
     # MacUpdater.ts:~89 calls `findFile(files, "zip", ["pkg", "dmg"])` — it
     # downloads the ZIP variant (not the DMG) and pipes it to Squirrel.Mac
     # for the in-place swap. Without this target, auto-update would surface
     # ERR_UPDATER_ZIP_FILE_NOT_FOUND at every check.
     - target: zip
-      arch: [arm64]
+      arch: [x64]
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist

@@ -122,7 +122,6 @@ import type {
 import {
   app,
   BrowserWindow,
-  ClipboardItem,
   clipboard,
   crashReporter,
   dialog,
@@ -4620,7 +4619,6 @@ function registerIpcHandlers() {
         platform: process.platform,
         assetOrigin: apiOrigin,
         clipboard,
-        ClipboardItem,
         nativeImage,
       },
       { src },
@@ -6946,7 +6944,7 @@ function bootPrimaryInstance(): void {
                           ? dialog.showMessageBox(target, options)
                           : dialog.showMessageBox(options);
                       },
-                      copyCommandToClipboard: (command) => clipboard.writeText(command),
+                      copyCommandToClipboard: async (command) => clipboard.writeText(command),
                       relaunchApp: () => {
                         noteRestartPending();
                         app.relaunch();

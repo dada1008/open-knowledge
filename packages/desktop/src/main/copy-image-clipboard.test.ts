@@ -3,20 +3,12 @@ import { type CopyImageToClipboardDeps, copyImageToClipboard } from './copy-imag
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
-class FakeClipboardItem {
-  readonly types: string[];
-  constructor(readonly items: Record<string, Blob>) {
-    this.types = Object.keys(items);
-  }
-}
-
 function baseDeps(overrides: Partial<CopyImageToClipboardDeps> = {}): CopyImageToClipboardDeps {
   return {
     projectPath: '/proj',
     platform: 'darwin',
     assetOrigin: 'http://localhost:5173',
-    clipboard: { write: vi.fn(async () => {}) },
-    ClipboardItem: FakeClipboardItem as unknown as CopyImageToClipboardDeps['ClipboardItem'],
+    clipboard: { write: vi.fn(() => {}) },
     nativeImage: {
       createFromBuffer: () => ({ isEmpty: () => false, toPNG: () => PNG_BYTES }),
     },
@@ -28,7 +20,7 @@ function baseDeps(overrides: Partial<CopyImageToClipboardDeps> = {}): CopyImageT
 
 describe('copyImageToClipboard — same-origin path handling', () => {
   test('refuses %-encoded ../ traversal with path-escape', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -45,7 +37,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
   });
 
   test('windows drive-letter after decode triggers the isAbsolute guard', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const resolveCanonical = vi.fn((p: string) => p);
     const result = await copyImageToClipboard(
       baseDeps({
@@ -65,7 +57,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
   });
 
   test('realpath ENOENT surfaces as read-error (missing file along the chain)', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -84,7 +76,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
   });
 
   test('readFile EACCES surfaces as read-error (permission denied)', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -103,7 +95,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
   });
 
   test('non-image extension is refused at the disk-read gate (extension whitelist)', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const readFile = vi.fn();
     const result = await copyImageToClipboard(
       baseDeps({
@@ -122,7 +114,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
   });
 
   test('realpath refuses a symlink escape (containment on canonical path, not lexical)', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -141,7 +133,7 @@ describe('copyImageToClipboard — same-origin path handling', () => {
 
 describe('copyImageToClipboard — cross-origin fetch', () => {
   test('4xx / 5xx response resolves fetch-failed with HTTP status', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -158,7 +150,7 @@ describe('copyImageToClipboard — cross-origin fetch', () => {
   });
 
   test('fetch throw (network error, timeout) surfaces as fetch-failed', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -179,7 +171,7 @@ describe('copyImageToClipboard — cross-origin fetch', () => {
 
 describe('copyImageToClipboard — decode + write', () => {
   test('empty-image branch when nativeImage.createFromBuffer decodes empty (SVG / AVIF / WebP)', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(
       baseDeps({
         clipboard: { write },
@@ -197,22 +189,17 @@ describe('copyImageToClipboard — decode + write', () => {
   });
 
   test('happy path: writes the image to the clipboard as PNG', async () => {
-    const write = vi.fn(async () => {});
+    const write = vi.fn(() => {});
     const result = await copyImageToClipboard(baseDeps({ clipboard: { write } }), {
       src: 'https://cdn.example.com/pic.jpg',
     });
     expect(result).toEqual({ ok: true });
     expect(write).toHaveBeenCalledTimes(1);
-    const [items] = write.mock.calls[0] as unknown as [FakeClipboardItem[]];
-    expect(items).toHaveLength(1);
-    expect(items[0].types).toEqual(['image/png']);
-    const blob = items[0].items['image/png'];
-    expect(blob.type).toBe('image/png');
-    expect(Buffer.from(await blob.arrayBuffer())).toEqual(PNG_BYTES);
+    expect(write).toHaveBeenCalledWith({ image: expect.anything() });
   });
 
-  test('clipboard write rejection surfaces as write-error (defends against NSPasteboard flakes)', async () => {
-    const write = vi.fn(async () => {
+  test('clipboard write failure surfaces as write-error (defends against NSPasteboard flakes)', async () => {
+    const write = vi.fn(() => {
       throw new Error('NSPasteboard write failed');
     });
     const result = await copyImageToClipboard(baseDeps({ clipboard: { write } }), {

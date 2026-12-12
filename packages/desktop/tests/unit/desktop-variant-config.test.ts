@@ -179,7 +179,7 @@ publish:
     repo: open-knowledge
     channel: latest
 mac:
-  icon: build/okglass.icon
+  icon: build/icon.png
   entitlements: build/entitlements.mac.plist
   provisioningProfile: build/embedded.provisionprofile
   extraResources: []
@@ -265,7 +265,7 @@ describe('desktop variant builder config', () => {
       protocols: [{ schemes: ['openknowledge'] }],
       publish: [{ channel: 'latest' }],
       mac: {
-        icon: 'build/okglass.icon',
+        icon: 'build/icon.png',
         artifactName: macArtifact('OpenKnowledge'),
         provisioningProfile: 'build/embedded.provisionprofile',
       },
